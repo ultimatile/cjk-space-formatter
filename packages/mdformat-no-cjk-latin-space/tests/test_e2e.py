@@ -103,6 +103,28 @@ def test_folded_asterisk_emphasis_still_renders():
     assert "<strong>English</strong>" in rendered
 
 
+@pytest.mark.parametrize(
+    "src, expected",
+    [
+        ("日本 **(a)** 語", "日本 **(a)** 語"),
+        ("日本 *「a* 語", "日本 *「a*語"),
+        ("日本 **a!** 語", "日本**a!** 語"),
+        ("日本 *a🌸* 語", "日本*a🌸* 語"),
+        ("日本。 **(a)** 、次", "日本。**(a)**、次"),
+        ("日本 **`a`** 語", "日本 **`a`** 語"),
+        ("日本 ***a*** 語", "日本***a***語"),
+        ("日本 ***(a)*** 語", "日本 ***(a)*** 語"),
+    ],
+)
+def test_asterisk_emphasis_flanking(src, expected):
+    formatted = fmt(src + "\n")
+    assert formatted == expected + "\n"
+    parser = MarkdownIt()
+    original_html = parser.render(src).replace(" ", "")
+    assert parser.render(formatted).replace(" ", "") == original_html
+    assert fmt(formatted) == formatted
+
+
 def test_fold_across_link():
     assert fmt("日本語 [English](x) テスト\n") == "日本語[English](x)テスト\n"
 

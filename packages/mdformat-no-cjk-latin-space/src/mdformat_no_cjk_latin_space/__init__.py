@@ -19,11 +19,12 @@ The core `squash` handles spaces *within* a plain text run. A space straddling
 the boundary between a text run and an adjacent inline node lives on the text
 node's edge (the node is a separate sibling), so it is folded here using the
 node's siblings — see `_folds_across` for which siblings a boundary space
-collapses across and the one emphasis case it must not.
+collapses across and when emphasis needs the space.
 """
 
 import re
 
+from markdown_it.common.utils import isPunctChar, isWhiteSpace
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 
 from ._core import CJK_CLASS, squash
@@ -34,7 +35,7 @@ _CJK = f"[{CJK_CLASS}]"
 _TRAIL_CJK = re.compile(f"({_CJK}) +$")
 # Leading space(s) before CJK at a run's start — collapsed when the previous
 # sibling folds (see `_folds_across`).
-_LEAD_CJK = re.compile(f"^ +(?={_CJK})")
+_LEAD_CJK = re.compile(f"^ +(?=({_CJK}))")
 
 # Opaque protected spans: a CJK-adjacent boundary space collapses across one of
 # these exactly as if it abutted a non-space character. Fences and indented code
@@ -49,18 +50,42 @@ _TRANSPARENT = {"link", "image", "s"}
 # Emphasis is conditional. CommonMark forbids `_`/`__` from opening or closing
 # intraword, and CJK count as word characters, so folding a space around
 # underscore emphasis would turn the markers literal (日本語 _x_ -> 日本語_x_
-# renders the underscores). Asterisk emphasis has no such restriction; mdformat
-# preserves the source marker, so a folded `*`/`**` stays valid on output.
+# renders the underscores). Asterisks can occur intraword, but the opening and
+# closing runs must still be left- and right-flanking respectively.
 _EMPHASIS = {"em", "strong"}
 
 
-def _folds_across(sibling) -> bool:
+def _asterisk_emphasis(node) -> bool:
+    return node.type in _EMPHASIS and node.markup in ("*", "**")
+
+
+def _folds_across(sibling, outside: str, *, opening: bool) -> bool:
     """Whether a CJK-adjacent boundary space collapses across this sibling."""
     if sibling.type in _PROTECTED or sibling.type in _TRANSPARENT:
         return True
-    if sibling.type in _EMPHASIS:
-        return bool(sibling.markup) and all(c == "*" for c in sibling.markup)
-    return False
+    if not _asterisk_emphasis(sibling):
+        return False
+
+    # With punctuation just inside a delimiter, CommonMark requires whitespace
+    # or punctuation outside. The CJK class includes punctuation such as 。.
+    if isPunctChar(outside) or isWhiteSpace(ord(outside)):
+        return True
+
+    # Follow a single run such as *** through nested emphasis, skipping the
+    # empty text tokens markdown-it leaves around strong. Other inline markup
+    # (e.g. a code span) puts punctuation next to the delimiter.
+    while _asterisk_emphasis(sibling):
+        children = sibling.children if opening else reversed(sibling.children)
+        for child in children:
+            if child.type != "text" or child.content:
+                sibling = child
+                break
+        else:
+            return False
+    if sibling.type != "text":
+        return False
+    inside = sibling.content[0 if opening else -1]
+    return not (isPunctChar(inside) or isWhiteSpace(ord(inside)))
 
 
 def update_mdit(mdit):
@@ -89,13 +114,15 @@ def _text_postprocess(text, node, context):
     """Squash within the run, then fold spaces straddling a foldable boundary."""
     out = squash(text)
     nxt = node.next_sibling
-    if nxt is not None and _folds_across(nxt):
+    if nxt is not None:
         m = _TRAIL_CJK.search(out)
-        if m:
+        if m and _folds_across(nxt, m.group(1), opening=True):
             out = out[: m.start() + 1]
     prv = node.previous_sibling
-    if prv is not None and _folds_across(prv):
-        out = _LEAD_CJK.sub("", out)
+    if prv is not None:
+        m = _LEAD_CJK.match(out)
+        if m and _folds_across(prv, m.group(1), opening=False):
+            out = out[m.end() :]
     return out
 
 

@@ -53,7 +53,9 @@ mdformat.text(src, extensions={"no_cjk_latin_space", "gfm", "tables"})
   strikethrough (`~~…~~`), but **not** across underscore emphasis (`_…_` /
   `__…__`): CommonMark forbids `_` from opening or closing intraword and CJK
   count as word characters, so dropping the space there would turn the markers
-  literal. Use `*` for emphasis around CJK.
+  literal. Asterisk emphasis keeps a space wherever removing it would stop
+  the marker from opening or closing. For example, `日本 **(a)** 語` keeps
+  both spaces, while `日本 **a!** 語` becomes `日本**a!** 語`.
 - **Known gap:** folding is currently one-sided — a CJK-adjacent space is removed
   only when the CJK is in the surrounding text run, not when it sits *inside*
   emphasis/link markup, so `Foo **設定** bar` keeps its spaces. This is an
